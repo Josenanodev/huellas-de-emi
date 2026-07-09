@@ -21,6 +21,7 @@ export interface MascotFormError {
   details: string[];
 }
 
+import { MAX_IMAGE_COUNT } from './imageLimits';
 import {
   ALLOWED_IMAGE_FORMATS_LABEL,
   getImageMimeType,
@@ -144,7 +145,7 @@ export function parseApiError(
 
   if (error.startsWith('File too large:')) {
     const sizeMatch = error.match(/File too large:\s*(\d+)/);
-    const fileSize = sizeMatch ? formatFileSize(Number(sizeMatch[1])) : 'más de 5 MB';
+    const fileSize = sizeMatch ? formatFileSize(Number(sizeMatch[1])) : 'desconocido';
 
     return {
       code: 'file_too_large',
@@ -265,7 +266,6 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
   if (!files || files.length === 0) return null;
 
   const invalidTypes: string[] = [];
-  const oversized: string[] = [];
   const fileArray = Array.from(files);
 
   if (fileArray.length > MAX_IMAGE_COUNT) {
