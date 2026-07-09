@@ -21,8 +21,14 @@ export interface MascotFormError {
   details: string[];
 }
 
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
+import {
+  ALLOWED_IMAGE_FORMATS_LABEL,
+  getImageMimeType,
+  isAllowedImageFile,
+  MAX_RAW_IMAGE_FILE_SIZE,
+} from './imageUpload';
+
+const MAX_FILE_SIZE = MAX_RAW_IMAGE_FILE_SIZE;
 const MAX_IMAGE_COUNT = 6;
 
 const FIELD_LABELS: Record<string, string> = {
@@ -130,7 +136,7 @@ export function parseApiError(
       message: 'Una o más imágenes tienen un formato que no aceptamos.',
       details: [
         `Tipo detectado: ${fileType}.`,
-        'Usa archivos JPG, PNG o WebP.',
+        `Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`,
         'Si el archivo parece correcto, intenta guardarlo de nuevo en ese formato.',
       ],
     };
@@ -145,7 +151,7 @@ export function parseApiError(
       title: 'Imagen demasiado pesada',
       message: 'Una o más imágenes superan el tamaño máximo permitido.',
       details: [
-        `Tamaño detectado: ${fileSize}. El máximo es 5 MB por imagen.`,
+        `Tamaño detectado: ${fileSize}. El máximo es ${formatFileSize(MAX_FILE_SIZE)} por imagen antes de optimizar.`,
         'Comprime la imagen o elige otra con menor resolución.',
       ],
     };
@@ -272,8 +278,9 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
   }
 
   for (const file of fileArray) {
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      invalidTypes.push(`${file.name} (${file.type || 'tipo desconocido'})`);
+    if (!isAllowedImageFile(file)) {
+      const detectedType = getImageMimeType(file) || 'tipo desconocido';
+      invalidTypes.push(`${file.name} (${detectedType})`);
     }
 
     if (file.size > MAX_FILE_SIZE) {
@@ -288,7 +295,7 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
       message: 'Una o más imágenes seleccionadas tienen un formato no válido.',
       details: [
         ...invalidTypes.map((item) => `Archivo no válido: ${item}.`),
-        'Usa archivos JPG, PNG o WebP.',
+        `Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`,
       ],
     };
   }
@@ -297,7 +304,7 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
     return {
       code: 'file_too_large',
       title: 'Imagen demasiado pesada',
-      message: 'Una o más imágenes superan el límite de 5 MB.',
+      message: `Una o más imágenes superan el límite de ${formatFileSize(MAX_FILE_SIZE)}.`,
       details: [
         ...oversized.map((item) => `Archivo demasiado grande: ${item}.`),
         'Comprime las imágenes o elige archivos más livianos.',
