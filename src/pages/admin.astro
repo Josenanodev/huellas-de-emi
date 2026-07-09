@@ -171,17 +171,17 @@ import Layout from "../layouts/Layout.astro";
             </div>
 
             <div class="form-group">
-              <label for="image-files">O Subir Imágenes desde tu Computadora</label>
+              <label for="image-files">O Subir Imágenes desde tu Dispositivo</label>
               <input
                 type="file"
                 id="image-files"
-                accept="image/jpeg,image/jpg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
                 multiple
               />
               <small
                 style="display: block; margin-top: 0.5rem; color: var(--primary-dark);"
               >
-                Formatos permitidos: JPG, PNG, WebP. Máximo 6 imágenes; se optimizan automáticamente antes de guardar.
+                Formatos permitidos: JPG, PNG, WebP y HEIC (fotos de iPhone). Máximo 6 imágenes; se optimizan automáticamente antes de guardar.
               </small>
               <div
                 id="image-preview"
@@ -249,6 +249,7 @@ import Layout from "../layouts/Layout.astro";
     validateRequiredFields,
     type MascotFormError,
   } from "../utils/mascotFormErrors";
+  import { prepareImageFileForUpload } from "../utils/imageUpload";
 
   let adminPassword = "";
 
@@ -801,7 +802,11 @@ import Layout from "../layouts/Layout.astro";
       throw clientValidationError;
     }
 
-    return Promise.all(Array.from(imageFiles).map((file) => optimizeImageSource(file)));
+    const preparedFiles = await Promise.all(
+      Array.from(imageFiles).map((file) => prepareImageFileForUpload(file)),
+    );
+
+    return Promise.all(preparedFiles.map((file) => optimizeImageSource(file)));
   }
 
   async function buildDogPayload(formData: FormData, uploadedUrls: string[]) {
