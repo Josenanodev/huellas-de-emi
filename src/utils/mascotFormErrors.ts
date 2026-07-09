@@ -21,15 +21,12 @@ export interface MascotFormError {
   details: string[];
 }
 
+import { MAX_IMAGE_COUNT } from './imageLimits';
 import {
   ALLOWED_IMAGE_FORMATS_LABEL,
   getImageMimeType,
   isAllowedImageFile,
-  MAX_RAW_IMAGE_FILE_SIZE,
 } from './imageUpload';
-
-const MAX_FILE_SIZE = MAX_RAW_IMAGE_FILE_SIZE;
-const MAX_IMAGE_COUNT = 6;
 
 const FIELD_LABELS: Record<string, string> = {
   species: 'Especie',
@@ -144,14 +141,14 @@ export function parseApiError(
 
   if (error.startsWith('File too large:')) {
     const sizeMatch = error.match(/File too large:\s*(\d+)/);
-    const fileSize = sizeMatch ? formatFileSize(Number(sizeMatch[1])) : 'más de 5 MB';
+    const fileSize = sizeMatch ? formatFileSize(Number(sizeMatch[1])) : 'desconocido';
 
     return {
       code: 'file_too_large',
       title: 'Imagen demasiado pesada',
       message: 'Una o más imágenes superan el tamaño máximo permitido.',
       details: [
-        `Tamaño detectado: ${fileSize}. El máximo es ${formatFileSize(MAX_FILE_SIZE)} por imagen antes de optimizar.`,
+        `Tamaño detectado: ${fileSize}.`,
         'Comprime la imagen o elige otra con menor resolución.',
       ],
     };
@@ -265,7 +262,6 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
   if (!files || files.length === 0) return null;
 
   const invalidTypes: string[] = [];
-  const oversized: string[] = [];
   const fileArray = Array.from(files);
 
   if (fileArray.length > MAX_IMAGE_COUNT) {
@@ -282,10 +278,6 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
       const detectedType = getImageMimeType(file) || 'tipo desconocido';
       invalidTypes.push(`${file.name} (${detectedType})`);
     }
-
-    if (file.size > MAX_FILE_SIZE) {
-      oversized.push(`${file.name} (${formatFileSize(file.size)})`);
-    }
   }
 
   if (invalidTypes.length > 0) {
@@ -296,18 +288,6 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
       details: [
         ...invalidTypes.map((item) => `Archivo no válido: ${item}.`),
         `Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`,
-      ],
-    };
-  }
-
-  if (oversized.length > 0) {
-    return {
-      code: 'file_too_large',
-      title: 'Imagen demasiado pesada',
-      message: `Una o más imágenes superan el límite de ${formatFileSize(MAX_FILE_SIZE)}.`,
-      details: [
-        ...oversized.map((item) => `Archivo demasiado grande: ${item}.`),
-        'Comprime las imágenes o elige archivos más livianos.',
       ],
     };
   }
