@@ -21,19 +21,15 @@ export interface MascotFormError {
   details: string[];
 }
 
-const ALLOWED_IMAGE_TYPES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-];
-const ALLOWED_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'];
-// This limit protects the phone while decoding the original. The image saved in
-// the database is compressed to a much smaller limit by the admin form.
-const MAX_SOURCE_IMAGE_SIZE = 30 * 1024 * 1024;
-const MAX_IMAGE_COUNT = 6;
+import { MAX_IMAGE_COUNT } from './imageLimits';
+import {
+  ALLOWED_IMAGE_FORMATS_LABEL,
+  getImageMimeType,
+  isAllowedImageFile,
+  MAX_RAW_IMAGE_FILE_SIZE,
+} from './imageUpload';
+
+const MAX_FILE_SIZE = MAX_RAW_IMAGE_FILE_SIZE;
 
 const FIELD_LABELS: Record<string, string> = {
   species: 'Especie',
@@ -142,7 +138,7 @@ export function parseApiError(
       message: 'Una o más imágenes tienen un formato que no aceptamos.',
       details: [
         `Tipo detectado: ${fileType}.`,
-        'Usa archivos JPG, PNG o WebP.',
+        `Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`,
         'Si el archivo parece correcto, intenta guardarlo de nuevo en ese formato.',
       ],
     };
@@ -150,14 +146,14 @@ export function parseApiError(
 
   if (error.startsWith('File too large:')) {
     const sizeMatch = error.match(/File too large:\s*(\d+)/);
-    const fileSize = sizeMatch ? formatFileSize(Number(sizeMatch[1])) : 'más de 30 MB';
+    const fileSize = sizeMatch ? formatFileSize(Number(sizeMatch[1])) : 'desconocido';
 
     return {
       code: 'file_too_large',
       title: 'Imagen demasiado pesada',
       message: 'Una o más imágenes superan el tamaño máximo permitido.',
       details: [
-        `Tamaño detectado: ${fileSize}. El máximo del archivo original es 30 MB por imagen.`,
+        `Tamaño detectado: ${fileSize}. El máximo es ${formatFileSize(MAX_FILE_SIZE)} por imagen antes de optimizar.`,
         'Comprime la imagen o elige otra con menor resolución.',
       ],
     };
@@ -284,16 +280,12 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
   }
 
   for (const file of fileArray) {
-    const extension = file.name.split('.').pop()?.toLowerCase() || '';
-    const hasAllowedType = ALLOWED_IMAGE_TYPES.includes(file.type.toLowerCase());
-    const hasAllowedExtension = ALLOWED_IMAGE_EXTENSIONS.includes(extension);
-
-    // Some iPhone/Safari versions leave File.type empty for HEIC photos.
-    if (!hasAllowedType && !(file.type === '' && hasAllowedExtension)) {
-      invalidTypes.push(`${file.name} (${file.type || 'tipo desconocido'})`);
+    if (!isAllowedImageFile(file)) {
+      const detectedType = getImageMimeType(file) || 'tipo desconocido';
+      invalidTypes.push(`${file.name} (${detectedType})`);
     }
 
-    if (file.size > MAX_SOURCE_IMAGE_SIZE) {
+    if (file.size > MAX_FILE_SIZE) {
       oversized.push(`${file.name} (${formatFileSize(file.size)})`);
     }
   }
@@ -305,7 +297,7 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
       message: 'Una o más imágenes seleccionadas tienen un formato no válido.',
       details: [
         ...invalidTypes.map((item) => `Archivo no válido: ${item}.`),
-        'Usa archivos JPG, PNG, WebP, HEIC o HEIF.',
+        `Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`,
       ],
     };
   }
@@ -314,7 +306,7 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
     return {
       code: 'file_too_large',
       title: 'Imagen demasiado pesada',
-      message: 'Una o más imágenes originales superan el límite de 30 MB.',
+      message: `Una o más imágenes superan el límite de ${formatFileSize(MAX_FILE_SIZE)}.`,
       details: [
         ...oversized.map((item) => `Archivo demasiado grande: ${item}.`),
         'Recorta la imagen o desactiva ProRAW antes de seleccionarla.',

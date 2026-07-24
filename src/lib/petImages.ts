@@ -1,5 +1,4 @@
-const MAX_IMAGE_COUNT = 6;
-const MAX_STORED_IMAGE_CHARS = 450 * 1024;
+import { MAX_IMAGE_COUNT, MAX_STORED_IMAGE_CHARS } from '../utils/imageLimits';
 const MAX_URL_LENGTH = 2048;
 const ALLOWED_DATA_URL_PATTERN = /^data:image\/(?:jpeg|jpg|png|webp);base64,/i;
 
