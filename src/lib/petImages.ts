@@ -1,4 +1,6 @@
 import { MAX_IMAGE_COUNT, MAX_STORED_IMAGE_CHARS } from '../utils/imageLimits';
+import { isPetImageUrl } from './petImageUrls';
+
 const MAX_URL_LENGTH = 2048;
 const ALLOWED_DATA_URL_PATTERN = /^data:image\/(?:jpeg|jpg|png|webp);base64,/i;
 
@@ -19,6 +21,10 @@ function validateImageValue(image: unknown): string {
   const trimmedImage = image.trim();
   if (!trimmedImage) {
     throw new Error('Invalid image');
+  }
+
+  if (isPetImageUrl(trimmedImage)) {
+    return trimmedImage;
   }
 
   if (isValidHttpUrl(trimmedImage)) {

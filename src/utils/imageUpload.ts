@@ -1,34 +1,23 @@
-import { MAX_STORED_IMAGE_CHARS } from './imageLimits';
+import {
+  ALLOWED_CROP_IMAGE_ACCEPT,
+  ALLOWED_CROP_IMAGE_EXTENSIONS,
+  ALLOWED_CROP_IMAGE_FORMATS_LABEL,
+  ALLOWED_CROP_IMAGE_MIME_TYPES,
+  MAX_RAW_IMAGE_FILE_SIZE,
+  MAX_STORED_IMAGE_CHARS,
+} from './imageLimits';
 
-export const ALLOWED_IMAGE_MIME_TYPES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-] as const;
+/** Prefer crop allowlist constants from imageLimits. */
+export const ALLOWED_IMAGE_MIME_TYPES = ALLOWED_CROP_IMAGE_MIME_TYPES;
 
-export const ALLOWED_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif'] as const;
+/** Prefer crop allowlist constants from imageLimits. */
+export const ALLOWED_IMAGE_EXTENSIONS = ALLOWED_CROP_IMAGE_EXTENSIONS;
 
-export const ALLOWED_IMAGE_ACCEPT = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.heic',
-  '.heif',
-].join(',');
+export const ALLOWED_IMAGE_ACCEPT = ALLOWED_CROP_IMAGE_ACCEPT;
 
-export const ALLOWED_IMAGE_FORMATS_LABEL = 'JPG, PNG, WebP o HEIC (fotos de iPhone)';
+export const ALLOWED_IMAGE_FORMATS_LABEL = ALLOWED_CROP_IMAGE_FORMATS_LABEL;
 
-/** Raw uploads are optimized client-side before save. */
-export const MAX_RAW_IMAGE_FILE_SIZE = 30 * 1024 * 1024;
+export { MAX_RAW_IMAGE_FILE_SIZE };
 
 const EXTENSION_TO_MIME: Record<string, string> = {
   '.jpg': 'image/jpeg',

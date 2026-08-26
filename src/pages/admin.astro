@@ -155,11 +155,12 @@ import Layout from "../layouts/Layout.astro";
               />
             </div>
 
-            <div class="form-group" id="existing-images-section" style="display: none;">
-              <label>Imágenes Actuales</label>
+            <div class="form-group" id="pet-images-section">
+              <label>Imágenes de la mascota</label>
               <div
-                id="existing-images"
-                style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.5rem; margin-top: 0.5rem;"
+                id="pet-images-gallery"
+                class="pet-images-gallery"
+                aria-live="polite"
               >
               </div>
               <small
@@ -168,26 +169,21 @@ import Layout from "../layouts/Layout.astro";
               >
                 Guarde los cambios para eliminar imagenes
               </small>
-            </div>
-
-            <div class="form-group">
-              <label for="image-files">O Subir Imágenes desde tu Dispositivo</label>
-              <input
-                type="file"
-                id="image-files"
-                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
-                multiple
-              />
-              <small
-                style="display: block; margin-top: 0.5rem; color: var(--primary-dark);"
-              >
-                Formatos permitidos: JPG, PNG, WebP, HEIC y HEIF. Máximo 6 imágenes de hasta 30 MB; se optimizan automáticamente antes de guardar.
-              </small>
-              <div
-                id="image-preview"
-                style="display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.5rem; margin-top: 1rem;"
-              >
+              <div class="pet-images-actions">
+                <button type="button" class="btn btn-secondary" id="add-image-btn">
+                  Agregar
+                </button>
+                <input
+                  type="file"
+                  id="image-files"
+                  class="visually-hidden"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                />
               </div>
+              <small class="pet-images-hint">
+                Formatos: JPG, PNG o WebP. Máximo 25 MB. Se recorta en el navegador a
+                WebP 4:3 (principal) y 1:1 (miniatura); el original nunca se sube.
+              </small>
             </div>
 
             <div class="form-actions">
@@ -238,18 +234,52 @@ import Layout from "../layouts/Layout.astro";
       </div>
     </div>
   </div>
+
+  <dialog id="image-crop-dialog" class="image-crop-dialog" aria-labelledby="image-crop-title">
+    <form method="dialog" class="image-crop-form" onsubmit="return false;">
+      <header class="image-crop-header">
+        <h2 id="image-crop-title">Ajustar imagen</h2>
+        <p id="image-crop-status" class="image-crop-status" aria-live="polite"></p>
+      </header>
+
+      <div class="image-crop-previews">
+        <div class="image-crop-main-wrap">
+          <canvas id="image-crop-main" class="image-crop-main" aria-label="Recorte principal 4:3"></canvas>
+          <small>Principal 4:3 — arrastra para reencuadrar</small>
+        </div>
+        <div class="image-crop-thumb-wrap">
+          <canvas id="image-crop-thumb" class="image-crop-thumb" width="192" height="192" aria-label="Vista previa miniatura 1:1"></canvas>
+          <small>Miniatura 1:1</small>
+        </div>
+      </div>
+
+      <label class="image-crop-zoom" for="image-crop-zoom">
+        Zoom
+        <input id="image-crop-zoom" type="range" min="1" max="3" step="0.01" value="1" />
+      </label>
+
+      <div class="image-crop-actions">
+        <button type="button" class="btn btn-secondary" id="image-crop-reset">Restablecer</button>
+        <button type="button" class="btn btn-secondary" id="image-crop-cancel">Cancelar</button>
+        <button type="button" class="btn" id="image-crop-save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
 </Layout>
 
 <script>
   import {
     createNetworkError,
+    mapImageCropError,
     parseApiError,
-    validateImageFiles,
     validateImageUrls,
     validateRequiredFields,
     type MascotFormError,
   } from "../utils/mascotFormErrors";
-  import { prepareImageFileForUpload, optimizeImageToDataUrl, OptimizedImageTooLargeError } from "../utils/imageUpload";
+  import { MAX_IMAGE_COUNT } from "../utils/imageLimits";
+  import { ImageCropEditor } from "../components/ImageCropEditor";
+  import { parsePetImagePath, displayThumbUrl } from "../lib/petImageUrls";
+  import { deletePetImagePair, uploadPetImagePair } from "../utils/petImageClient";
 
   let adminPassword = "";
 
@@ -273,9 +303,8 @@ import Layout from "../layouts/Layout.astro";
   const dogIdInput = document.getElementById("dog-id") as HTMLInputElement;
   const cancelBtn = document.getElementById("cancel-btn");
   const imageFilesInput = document.getElementById("image-files") as HTMLInputElement;
-  const imagePreview = document.getElementById("image-preview");
-  const existingImagesSection = document.getElementById("existing-images-section");
-  const existingImagesContainer = document.getElementById("existing-images");
+  const addImageBtn = document.getElementById("add-image-btn") as HTMLButtonElement | null;
+  const petImagesGallery = document.getElementById("pet-images-gallery");
   const deleteImagesLegend = document.getElementById("delete-images-legend");
   const submitBtn = document.getElementById("submit-btn") as HTMLButtonElement | null;
   const errorModal = document.getElementById("error-modal");
@@ -283,12 +312,29 @@ import Layout from "../layouts/Layout.astro";
   const errorModalMessage = document.getElementById("error-modal-message");
   const errorModalDetails = document.getElementById("error-modal-details");
   const errorModalCloseBtn = document.getElementById("error-modal-close");
-  
+
   let currentDogImages: string[] = [];
   let pendingImageDeletes = new Set<string>();
-  let selectedCover: { type: "existing"; value: string } | { type: "upload"; index: number } | null = null;
+  /** Pet-image asset ids to delete after the pet document is saved. */
+  let pendingAssetDeletes = new Set<string>();
+  /** Assets uploaded in this form session (safe to delete immediately). */
+  let sessionUploadedIds = new Set<string>();
+  let selectedCoverUrl: string | null = null;
+  let replaceImageIndex: number | null = null;
   let allPets: any[] = [];
-  const MAX_IMAGE_COUNT = 6;
+  let imagesBusy = false;
+
+  const cropEditor = new ImageCropEditor({
+    dialog: document.getElementById("image-crop-dialog") as HTMLDialogElement,
+    mainCanvas: document.getElementById("image-crop-main") as HTMLCanvasElement,
+    thumbCanvas: document.getElementById("image-crop-thumb") as HTMLCanvasElement,
+    zoomInput: document.getElementById("image-crop-zoom") as HTMLInputElement,
+    statusEl: document.getElementById("image-crop-status") as HTMLElement,
+    saveButton: document.getElementById("image-crop-save") as HTMLButtonElement,
+    cancelButton: document.getElementById("image-crop-cancel") as HTMLButtonElement,
+    resetButton: document.getElementById("image-crop-reset") as HTMLButtonElement,
+    onError: (error) => showErrorModal(mapImageCropError(error)),
+  });
 
   function setButtonLoading(
     button: HTMLButtonElement | null | undefined,
@@ -367,35 +413,24 @@ import Layout from "../layouts/Layout.astro";
     return { code, title, message, details };
   }
 
-  async function optimizeImageSource(source: File | string): Promise<string> {
-    try {
-      return await optimizeImageToDataUrl(source);
-    } catch (error) {
-      if (error instanceof OptimizedImageTooLargeError) {
-        throw createFormError(
-          "file_too_large",
-          "Imagen demasiado pesada",
-          "Una imagen sigue pesando demasiado después de optimizarla.",
-          [
-            `Tamaño optimizado: ~${Math.round(error.dataUrlLength / 1024)} KB.`,
-             "Intenta recortarla o usar una foto con menor resolución.",
-           ],
-         );
-      }
+  function queueOrDeleteAsset(imageUrl: string, immediate: boolean): void {
+    const parsed = parsePetImagePath(imageUrl);
+    if (!parsed) return;
 
-      if (error && typeof error === "object" && "code" in error) {
-        throw error;
-      }
-
-      throw createFormError(
-        "invalid_file_type",
-        "No se pudo procesar la imagen",
-        "El navegador no pudo leer una de las imágenes seleccionadas.",
-        [
-          "Si es una foto HEIC/HEIF y tu versión de iOS no puede convertirla, expórtala como JPG e intenta de nuevo.",
-        ],
-      );
+    if (immediate || sessionUploadedIds.has(parsed.id)) {
+      sessionUploadedIds.delete(parsed.id);
+      void deletePetImagePair(parsed.id, adminPassword);
+      return;
     }
+
+    pendingAssetDeletes.add(parsed.id);
+  }
+
+  function setImagesBusy(isBusy: boolean): void {
+    imagesBusy = isBusy;
+    if (addImageBtn) addImageBtn.disabled = isBusy;
+    if (imageFilesInput) imageFilesInput.disabled = isBusy;
+    petImagesGallery?.setAttribute("aria-busy", isBusy ? "true" : "false");
   }
 
   function showAdminView(view: "add" | "manage") {
@@ -443,158 +478,98 @@ import Layout from "../layouts/Layout.astro";
     dogIdInput.value = "";
     currentDogImages = [];
     pendingImageDeletes = new Set();
-    selectedCover = null;
-    if (imagePreview) imagePreview.innerHTML = "";
-    if (existingImagesSection) existingImagesSection.style.display = "none";
-    if (existingImagesContainer) existingImagesContainer.innerHTML = "";
+    pendingAssetDeletes = new Set();
+    sessionUploadedIds = new Set();
+    selectedCoverUrl = null;
+    replaceImageIndex = null;
+    if (imageFilesInput) imageFilesInput.value = "";
     if (deleteImagesLegend) deleteImagesLegend.style.display = "none";
     if (formTitle) formTitle.textContent = "Agregar nueva mascota";
+    renderPetImagesGallery();
   }
 
-  function renderExistingImages() {
-    if (!existingImagesSection || !existingImagesContainer) return;
+  function renderPetImagesGallery() {
+    if (!petImagesGallery) return;
 
-    existingImagesContainer.innerHTML = "";
+    petImagesGallery.innerHTML = "";
 
     if (currentDogImages.length === 0) {
-      existingImagesSection.style.display = "none";
       if (deleteImagesLegend) deleteImagesLegend.style.display = "none";
       return;
     }
 
-    existingImagesSection.style.display = "block";
     const defaultCoverImage = currentDogImages.find((imageUrl) => !pendingImageDeletes.has(imageUrl));
 
-    currentDogImages.forEach((imageUrl: string) => {
+    currentDogImages.forEach((imageUrl: string, index: number) => {
       const isPendingDelete = pendingImageDeletes.has(imageUrl);
       const isCover =
         !isPendingDelete &&
-        (selectedCover?.type === "existing"
-          ? selectedCover.value === imageUrl
-          : !selectedCover && imageUrl === defaultCoverImage);
+        (selectedCoverUrl ? selectedCoverUrl === imageUrl : imageUrl === defaultCoverImage);
 
       const imageWrapper = document.createElement("div");
-      imageWrapper.style.position = "relative";
-      imageWrapper.style.border = "2px solid var(--border)";
-      imageWrapper.style.borderRadius = "4px";
-      imageWrapper.style.overflow = "hidden";
-      imageWrapper.style.background = "var(--surface-soft)";
+      imageWrapper.className = "pet-image-tile";
+      if (isPendingDelete) imageWrapper.classList.add("is-pending-delete");
 
       const img = document.createElement("img");
-      img.src = imageUrl;
-      img.style.width = "100%";
-      img.style.height = "120px";
-      img.style.objectFit = "cover";
-      img.style.display = "block";
-      img.style.filter = isPendingDelete ? "grayscale(100%)" : "none";
+      img.src = displayThumbUrl(imageUrl);
+      img.alt = "";
+      img.loading = "lazy";
 
       const deleteBtn = document.createElement("button");
-      deleteBtn.textContent = "×";
       deleteBtn.type = "button";
-      deleteBtn.style.position = "absolute";
-      deleteBtn.style.top = "4px";
-      deleteBtn.style.right = "4px";
-      deleteBtn.style.background = "#c33";
-      deleteBtn.style.color = "white";
-      deleteBtn.style.border = "none";
-      deleteBtn.style.borderRadius = "50%";
-      deleteBtn.style.width = "24px";
-      deleteBtn.style.height = "24px";
-      deleteBtn.style.cursor = "pointer";
-      deleteBtn.style.fontSize = "18px";
-      deleteBtn.style.lineHeight = "1";
-      deleteBtn.style.display = "flex";
-      deleteBtn.style.alignItems = "center";
-      deleteBtn.style.justifyContent = "center";
-      deleteBtn.style.zIndex = "2";
-      deleteBtn.style.opacity = isPendingDelete ? "0" : "1";
-      deleteBtn.style.pointerEvents = isPendingDelete ? "none" : "auto";
+      deleteBtn.className = "pet-image-delete";
+      deleteBtn.textContent = "×";
+      deleteBtn.setAttribute("aria-label", "Eliminar imagen");
+      deleteBtn.disabled = imagesBusy || isPendingDelete;
 
       deleteBtn.addEventListener("click", () => {
         pendingImageDeletes.add(imageUrl);
-        if (selectedCover?.type === "existing" && selectedCover.value === imageUrl) {
-          selectedCover = null;
-        }
-        renderExistingImages();
+        if (selectedCoverUrl === imageUrl) selectedCoverUrl = null;
+        renderPetImagesGallery();
       });
 
       const coverBtn = document.createElement("button");
       coverBtn.type = "button";
+      coverBtn.className = "pet-image-cover-btn";
       coverBtn.textContent = isCover ? "Portada" : "Usar portada";
-      coverBtn.style.position = "absolute";
-      coverBtn.style.left = "6px";
-      coverBtn.style.bottom = "6px";
-      coverBtn.style.zIndex = "2";
-      coverBtn.style.padding = "0.25rem 0.45rem";
-      coverBtn.style.border = "1px solid rgba(255, 255, 255, 0.7)";
-      coverBtn.style.borderRadius = "999px";
-      coverBtn.style.fontSize = "0.72rem";
-      coverBtn.style.fontWeight = "800";
-      coverBtn.style.color = isCover ? "#fff" : "var(--text)";
-      coverBtn.style.background = isCover
-        ? "rgba(72, 129, 93, 0.92)"
-        : "rgba(255, 255, 255, 0.86)";
-      coverBtn.style.cursor = "pointer";
-      coverBtn.style.opacity = isPendingDelete ? "0" : "1";
-      coverBtn.style.pointerEvents = isPendingDelete ? "none" : "auto";
-
+      coverBtn.disabled = imagesBusy || isPendingDelete;
       coverBtn.addEventListener("click", () => {
-        selectedCover = { type: "existing", value: imageUrl };
-        renderExistingImages();
-        renderImagePreview();
+        selectedCoverUrl = imageUrl;
+        renderPetImagesGallery();
+      });
+
+      const replaceBtn = document.createElement("button");
+      replaceBtn.type = "button";
+      replaceBtn.className = "pet-image-replace-btn";
+      replaceBtn.textContent = "Reemplazar";
+      replaceBtn.disabled = imagesBusy || isPendingDelete;
+      replaceBtn.addEventListener("click", () => {
+        replaceImageIndex = index;
+        imageFilesInput?.click();
       });
 
       if (isPendingDelete) {
         const overlay = document.createElement("div");
-        overlay.style.position = "absolute";
-        overlay.style.inset = "0";
-        overlay.style.background = "rgba(40, 40, 40, 0.6)";
-        overlay.style.display = "flex";
-        overlay.style.flexDirection = "column";
-        overlay.style.alignItems = "center";
-        overlay.style.justifyContent = "center";
-        overlay.style.gap = "0.35rem";
-        overlay.style.zIndex = "1";
-
-        const pendingIcon = document.createElement("span");
-        pendingIcon.textContent = "×";
-        pendingIcon.style.fontSize = "1.35rem";
-        pendingIcon.style.fontWeight = "700";
-        pendingIcon.style.color = "#fff";
-        pendingIcon.style.textShadow = "0 1px 2px rgba(0, 0, 0, 0.5)";
+        overlay.className = "pet-image-pending-overlay";
 
         const pendingText = document.createElement("small");
         pendingText.textContent = "Pendiente de eliminar";
-        pendingText.style.fontWeight = "600";
-        pendingText.style.color = "#fff";
-        pendingText.style.background = "rgba(0, 0, 0, 0.35)";
-        pendingText.style.padding = "0.2rem 0.35rem";
-        pendingText.style.borderRadius = "4px";
-        pendingText.style.textShadow = "0 1px 2px rgba(0, 0, 0, 0.5)";
 
         const undoBtn = document.createElement("button");
         undoBtn.type = "button";
         undoBtn.className = "btn btn-danger";
         undoBtn.textContent = "Deshacer";
-        undoBtn.style.padding = "0.25rem 0.5rem";
-        undoBtn.style.fontSize = "0.8rem";
-        undoBtn.style.minWidth = "auto";
-
         undoBtn.addEventListener("click", () => {
           pendingImageDeletes.delete(imageUrl);
-          renderExistingImages();
+          renderPetImagesGallery();
         });
 
-        overlay.appendChild(pendingIcon);
-        overlay.appendChild(pendingText);
-        overlay.appendChild(undoBtn);
+        overlay.append(pendingText, undoBtn);
         imageWrapper.appendChild(overlay);
       }
 
-      imageWrapper.appendChild(img);
-      imageWrapper.appendChild(coverBtn);
-      imageWrapper.appendChild(deleteBtn);
-      existingImagesContainer.appendChild(imageWrapper);
+      imageWrapper.append(img, coverBtn, replaceBtn, deleteBtn);
+      petImagesGallery.appendChild(imageWrapper);
     });
 
     if (deleteImagesLegend) {
@@ -602,73 +577,79 @@ import Layout from "../layouts/Layout.astro";
     }
   }
 
-  function renderImagePreview() {
-    if (!imagePreview) return;
+  async function handleSelectedImageFile(file: File): Promise<void> {
+    setImagesBusy(true);
+    try {
+      const cropped = await cropEditor.open(file);
+      if (!cropped) return;
 
-    imagePreview.innerHTML = "";
-    const files = imageFilesInput.files;
+      const statusEl = document.getElementById("image-crop-status");
+      if (statusEl) statusEl.textContent = "Guardando…";
 
-    if (files) {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        if (!file) continue;
+      const uploaded = await uploadPetImagePair(cropped.main, cropped.thumb, adminPassword);
+      sessionUploadedIds.add(uploaded.id);
 
-        const previewWrapper = document.createElement("div");
-        previewWrapper.style.position = "relative";
-        previewWrapper.style.overflow = "hidden";
-        previewWrapper.style.border = "2px solid var(--border)";
-        previewWrapper.style.borderRadius = "4px";
+      const activeCount = currentDogImages.filter((url) => !pendingImageDeletes.has(url)).length;
 
-        const img = document.createElement("img");
-        const previewUrl = URL.createObjectURL(file);
-        img.src = previewUrl;
-        img.onload = () => URL.revokeObjectURL(previewUrl);
-        img.onerror = () => URL.revokeObjectURL(previewUrl);
-        img.style.width = "100%";
-        img.style.height = "100px";
-        img.style.objectFit = "cover";
-        img.style.display = "block";
-
-        const isCover = selectedCover?.type === "upload" && selectedCover.index === i;
-        const coverBtn = document.createElement("button");
-        coverBtn.type = "button";
-        coverBtn.textContent = isCover ? "Portada" : "Usar portada";
-        coverBtn.style.position = "absolute";
-        coverBtn.style.left = "6px";
-        coverBtn.style.bottom = "6px";
-        coverBtn.style.padding = "0.25rem 0.45rem";
-        coverBtn.style.border = "1px solid rgba(255, 255, 255, 0.7)";
-        coverBtn.style.borderRadius = "999px";
-        coverBtn.style.fontSize = "0.72rem";
-        coverBtn.style.fontWeight = "800";
-        coverBtn.style.color = isCover ? "#fff" : "var(--text)";
-        coverBtn.style.background = isCover
-          ? "rgba(72, 129, 93, 0.92)"
-          : "rgba(255, 255, 255, 0.86)";
-        coverBtn.style.cursor = "pointer";
-
-        coverBtn.addEventListener("click", () => {
-          selectedCover = { type: "upload", index: i };
-          renderExistingImages();
-          renderImagePreview();
-        });
-
-        previewWrapper.appendChild(img);
-        previewWrapper.appendChild(coverBtn);
-        imagePreview.appendChild(previewWrapper);
+      if (replaceImageIndex !== null && currentDogImages[replaceImageIndex]) {
+        const oldUrl = currentDogImages[replaceImageIndex]!;
+        currentDogImages[replaceImageIndex] = uploaded.mainUrl;
+        if (selectedCoverUrl === oldUrl) selectedCoverUrl = uploaded.mainUrl;
+        pendingImageDeletes.delete(oldUrl);
+        queueOrDeleteAsset(oldUrl, false);
+      } else {
+        if (activeCount >= MAX_IMAGE_COUNT) {
+          await deletePetImagePair(uploaded.id, adminPassword);
+          sessionUploadedIds.delete(uploaded.id);
+          throw createFormError(
+            "too_many_images",
+            "Demasiadas imágenes",
+            `Cada mascota puede tener hasta ${MAX_IMAGE_COUNT} imágenes.`,
+            ["Elimina alguna imagen antes de agregar otra."],
+          );
+        }
+        currentDogImages.push(uploaded.mainUrl);
+        if (!selectedCoverUrl) selectedCoverUrl = uploaded.mainUrl;
       }
+
+      renderPetImagesGallery();
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error) {
+        showErrorModal(error as MascotFormError);
+      } else if (error && typeof error === "object" && "status" in error) {
+        const uploadError = error as { status?: number; message?: unknown };
+        const status = Number(uploadError.status) || 500;
+        const message =
+          typeof uploadError.message === "string"
+            ? uploadError.message
+            : "No se pudieron subir las imágenes";
+        showErrorModal(parseApiError(status, message, "upload"));
+      } else {
+        showErrorModal(mapImageCropError(error));
+      }
+    } finally {
+      replaceImageIndex = null;
+      if (imageFilesInput) imageFilesInput.value = "";
+      setImagesBusy(false);
+      renderPetImagesGallery();
     }
   }
 
-  // Image preview functionality
-  imageFilesInput?.addEventListener("change", () => {
-    if (selectedCover?.type === "upload") {
-      selectedCover = null;
-    }
-    renderImagePreview();
+  addImageBtn?.addEventListener("click", () => {
+    if (imagesBusy) return;
+    replaceImageIndex = null;
+    imageFilesInput?.click();
   });
 
-  // Check if already logged in
+  imageFilesInput?.addEventListener("change", () => {
+    const file = imageFilesInput.files?.[0];
+    if (!file) {
+      replaceImageIndex = null;
+      return;
+    }
+    void handleSelectedImageFile(file);
+  });
+
   const savedPassword = sessionStorage.getItem("adminPassword");
   if (savedPassword) {
     adminPassword = savedPassword;
@@ -753,36 +734,10 @@ import Layout from "../layouts/Layout.astro";
     }
   }
 
-  async function optimizeSelectedImages() {
-    const imageFiles = imageFilesInput?.files;
-    if (!imageFiles || imageFiles.length === 0) return [];
-
-    const clientValidationError = validateImageFiles(imageFiles);
-    if (clientValidationError) {
-      throw clientValidationError;
-    }
-
-    const optimizedImages: string[] = [];
-
-    // Process one photo at a time. Decoding several high-resolution iPhone
-    // photos in parallel can exhaust Safari's memory even when each file is valid.
-    for (const file of Array.from(imageFiles)) {
-      const preparedFile = await prepareImageFileForUpload(file);
-      optimizedImages.push(await optimizeImageSource(preparedFile));
-    }
-
-    return optimizedImages;
-  }
-
-  async function buildDogPayload(formData: FormData, uploadedUrls: string[]) {
+  function buildDogPayload(formData: FormData) {
     const data: any = {};
-    const rawKeptExistingImages = currentDogImages.filter(
+    const keptExistingImages = currentDogImages.filter(
       (imageUrl) => !pendingImageDeletes.has(imageUrl),
-    );
-    const keptExistingImages = await Promise.all(
-      rawKeptExistingImages.map((imageUrl) =>
-        imageUrl.startsWith("data:image/") ? optimizeImageSource(imageUrl) : imageUrl,
-      ),
     );
 
     formData.forEach((value, key) => {
@@ -790,7 +745,7 @@ import Layout from "../layouts/Layout.astro";
         data[key] = parseCommaSeparated(value as string);
       } else if (key === "images" && value) {
         const urlImages = parseCommaSeparated(value as string);
-        data[key] = [...keptExistingImages, ...urlImages, ...uploadedUrls];
+        data[key] = [...keptExistingImages, ...urlImages];
       } else if (key === "vaccinated" || key === "sterilized") {
         data[key] = (document.getElementById(key) as HTMLInputElement).checked;
       } else {
@@ -802,16 +757,13 @@ import Layout from "../layouts/Layout.astro";
     data.sterilized = (document.getElementById("sterilized") as HTMLInputElement).checked;
 
     if (!data.images || data.images.length === 0) {
-      data.images = [...keptExistingImages, ...uploadedUrls];
+      data.images = [...keptExistingImages];
     }
 
-    let coverImage = "";
-    if (selectedCover?.type === "existing") {
-      const coverIndex = rawKeptExistingImages.indexOf(selectedCover.value);
-      coverImage = coverIndex >= 0 ? keptExistingImages[coverIndex] || "" : "";
-    } else if (selectedCover?.type === "upload") {
-      coverImage = uploadedUrls[selectedCover.index] || "";
-    }
+    const coverImage =
+      selectedCoverUrl && keptExistingImages.includes(selectedCoverUrl)
+        ? selectedCoverUrl
+        : keptExistingImages[0] || "";
 
     if (coverImage) {
       data.images = [coverImage, ...data.images.filter((image: string) => image !== coverImage)];
@@ -822,7 +774,7 @@ import Layout from "../layouts/Layout.astro";
         "too_many_images",
         "Demasiadas imágenes",
         `Cada mascota puede tener hasta ${MAX_IMAGE_COUNT} imágenes.`,
-        ["Elimina algunas imágenes actuales o selecciona menos archivos antes de guardar."],
+        ["Elimina algunas imágenes actuales antes de guardar."],
       );
     }
 
@@ -854,10 +806,11 @@ import Layout from "../layouts/Layout.astro";
 
     currentDogImages = [...dog.images];
     pendingImageDeletes = new Set();
-    selectedCover = currentDogImages[0]
-      ? { type: "existing", value: currentDogImages[0] }
-      : null;
-    renderExistingImages();
+    pendingAssetDeletes = new Set();
+    sessionUploadedIds = new Set();
+    selectedCoverUrl = currentDogImages[0] || null;
+    replaceImageIndex = null;
+    renderPetImagesGallery();
     (document.getElementById("images") as HTMLInputElement).value = "";
 
     if (formTitle) formTitle.textContent = "Editar mascota";
@@ -1000,6 +953,12 @@ import Layout from "../layouts/Layout.astro";
     }
   }
 
+  async function flushPendingAssetDeletes(): Promise<void> {
+    const ids = [...pendingAssetDeletes];
+    pendingAssetDeletes = new Set();
+    await Promise.all(ids.map((id) => deletePetImagePair(id, adminPassword)));
+  }
+
   dogForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
 
@@ -1018,33 +977,19 @@ import Layout from "../layouts/Layout.astro";
       return;
     }
 
-    const formData = new FormData(dogForm);
-    let uploadedUrls: string[] = [];
-
-    setSubmitLoading(true, "Optimizando imágenes...");
-
-    try {
-      uploadedUrls = await optimizeSelectedImages();
-    } catch (error) {
-      const mascotError =
-        error && typeof error === "object" && "code" in error
-          ? (error as MascotFormError)
-          : createNetworkError("upload");
-      showErrorModal(mascotError);
-      setSubmitLoading(false);
-      return;
+    for (const imageUrl of pendingImageDeletes) {
+      queueOrDeleteAsset(imageUrl, false);
     }
 
     let data: any;
     try {
-      data = await buildDogPayload(formData, uploadedUrls);
+      data = buildDogPayload(new FormData(dogForm));
     } catch (error) {
       const mascotError =
         error && typeof error === "object" && "code" in error
           ? (error as MascotFormError)
           : createNetworkError("save");
       showErrorModal(mascotError);
-      setSubmitLoading(false);
       return;
     }
 
@@ -1061,6 +1006,7 @@ import Layout from "../layouts/Layout.astro";
       });
 
       if (response.ok) {
+        await flushPendingAssetDeletes();
         showAdminMessage(
           dogId ? "Mascota actualizada correctamente" : "Mascota agregada correctamente",
           "success",
@@ -1069,10 +1015,12 @@ import Layout from "../layouts/Layout.astro";
         showAdminView("manage");
         await loadDogs();
       } else {
+        pendingAssetDeletes = new Set();
         const errorBody = await response.json().catch(() => null);
         showErrorModal(parseApiError(response.status, errorBody?.error, "save"));
       }
     } catch {
+      pendingAssetDeletes = new Set();
       showErrorModal(createNetworkError("save"));
     } finally {
       setSubmitLoading(false);
@@ -1147,4 +1095,5 @@ import Layout from "../layouts/Layout.astro";
       await deleteDog(id, button);
     }
   });
+
 </script>

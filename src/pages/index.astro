@@ -1,6 +1,7 @@
 ---
 import Layout from "../layouts/Layout.astro";
 import { listPets } from "../lib/pets";
+import { displayThumbUrl } from "../lib/petImageUrls";
 import { formatPetAge } from "../utils/petAge";
 import type { Pet } from "../types";
 
@@ -120,7 +121,7 @@ function getSizeLabel(size: Pet["size"]) {
               >
                 <a href={`/pet/${pet._id}`} class="dog-image-link" aria-label={`Ver detalles de ${pet.name}`}>
                   <img
-                    src={pet.images[0] || "/images/default-dog.svg"}
+                    src={displayThumbUrl(pet.images[0] || "") || "/images/default-dog.svg"}
                     alt={pet.name}
                     class="dog-image"
                     loading="lazy"

@@ -21,13 +21,13 @@ export interface MascotFormError {
   details: string[];
 }
 
-import { MAX_IMAGE_COUNT } from './imageLimits';
+import { MAX_IMAGE_COUNT, MAX_RAW_IMAGE_FILE_SIZE } from './imageLimits';
 import {
   ALLOWED_IMAGE_FORMATS_LABEL,
   getImageMimeType,
   isAllowedImageFile,
-  MAX_RAW_IMAGE_FILE_SIZE,
 } from './imageUpload';
+import { isAllowedCropImageFile, getCropImageMimeType } from './imageCropExport';
 
 const MAX_FILE_SIZE = MAX_RAW_IMAGE_FILE_SIZE;
 
@@ -116,19 +116,25 @@ export function parseApiError(
     };
   }
 
-  if (error === 'No files uploaded') {
+  if (error === 'No files uploaded' || error.startsWith('Missing ')) {
     return {
       code: 'no_files',
       title: 'No se recibieron imágenes',
-      message: 'El servidor no recibió archivos de imagen para subir.',
+      message: 'El servidor no recibió el par de imágenes WebP (principal y miniatura).',
       details: [
-        'Selecciona al menos una imagen desde tu computadora.',
-        'Si ya seleccionaste archivos, intenta elegirlos de nuevo.',
+        'Ajusta la imagen en el editor y vuelve a guardar.',
+        'Deben enviarse ambos archivos: principal 4:3 y miniatura 1:1.',
       ],
     };
   }
 
-  if (error.startsWith('Invalid file type:')) {
+  if (
+    error.startsWith('Invalid file type:') ||
+    error.includes('Invalid main') ||
+    error.includes('Invalid thumb') ||
+    error.includes('WebP signature') ||
+    error.includes('MIME type')
+  ) {
     const typeMatch = error.match(/Invalid file type:\s*([^.]+)/);
     const fileType = typeMatch?.[1]?.trim() || 'desconocido';
 
@@ -137,14 +143,17 @@ export function parseApiError(
       title: 'Formato de imagen no permitido',
       message: 'Una o más imágenes tienen un formato que no aceptamos.',
       details: [
-        `Tipo detectado: ${fileType}.`,
-        `Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`,
-        'Si el archivo parece correcto, intenta guardarlo de nuevo en ese formato.',
+        `Detalle: ${fileType === 'desconocido' ? error : fileType}.`,
+        'El servidor solo acepta WebP ya recortado desde el editor (firma RIFF/WEBP).',
       ],
     };
   }
 
-  if (error.startsWith('File too large:')) {
+  if (
+    error.startsWith('File too large:') ||
+    error.includes('image too large') ||
+    status === 413
+  ) {
     const sizeMatch = error.match(/File too large:\s*(\d+)/);
     const fileSize = sizeMatch ? formatFileSize(Number(sizeMatch[1])) : 'desconocido';
 
@@ -153,8 +162,10 @@ export function parseApiError(
       title: 'Imagen demasiado pesada',
       message: 'Una o más imágenes superan el tamaño máximo permitido.',
       details: [
-        `Tamaño detectado: ${fileSize}. El máximo es ${formatFileSize(MAX_FILE_SIZE)} por imagen antes de optimizar.`,
-        'Comprime la imagen o elige otra con menor resolución.',
+        sizeMatch
+          ? `Tamaño detectado: ${fileSize}.`
+          : 'Principal máximo 2 MB; miniatura máximo 256 KB.',
+        'Vuelve a ajustar el recorte o elige otra foto.',
       ],
     };
   }
@@ -280,8 +291,8 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
   }
 
   for (const file of fileArray) {
-    if (!isAllowedImageFile(file)) {
-      const detectedType = getImageMimeType(file) || 'tipo desconocido';
+    if (!isAllowedCropImageFile(file) && !isAllowedImageFile(file)) {
+      const detectedType = getCropImageMimeType(file) || getImageMimeType(file) || 'tipo desconocido';
       invalidTypes.push(`${file.name} (${detectedType})`);
     }
 
@@ -298,6 +309,7 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
       details: [
         ...invalidTypes.map((item) => `Archivo no válido: ${item}.`),
         `Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`,
+        'No se aceptan GIF, HEIC, SVG ni PDF.',
       ],
     };
   }
@@ -309,12 +321,52 @@ export function validateImageFiles(files: FileList | File[] | null): MascotFormE
       message: `Una o más imágenes superan el límite de ${formatFileSize(MAX_FILE_SIZE)}.`,
       details: [
         ...oversized.map((item) => `Archivo demasiado grande: ${item}.`),
-        'Recorta la imagen o desactiva ProRAW antes de seleccionarla.',
+        'Elige otra foto o comprímela antes de seleccionarla.',
       ],
     };
   }
 
   return null;
+}
+
+export function mapImageCropError(error: unknown): MascotFormError {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const cropError = error as { code: string; message: string };
+    if (cropError.code === 'invalid_type') {
+      return {
+        code: 'invalid_file_type',
+        title: 'Formato de imagen no permitido',
+        message: cropError.message,
+        details: [`Usa archivos ${ALLOWED_IMAGE_FORMATS_LABEL}.`, 'No se aceptan GIF, HEIC, SVG ni PDF.'],
+      };
+    }
+    if (cropError.code === 'file_too_large') {
+      return {
+        code: 'file_too_large',
+        title: 'Imagen demasiado pesada',
+        message: cropError.message,
+        details: [`El máximo es ${formatFileSize(MAX_FILE_SIZE)} por archivo de entrada.`],
+      };
+    }
+    if (cropError.code === 'decode_failed') {
+      return {
+        code: 'invalid_file_type',
+        title: 'No se pudo leer la imagen',
+        message: cropError.message,
+        details: ['Prueba con otro archivo JPG, PNG o WebP.'],
+      };
+    }
+    if (cropError.code === 'webp_unsupported') {
+      return {
+        code: 'validation',
+        title: 'WebP no soportado',
+        message: cropError.message,
+        details: ['Actualiza tu navegador e intenta de nuevo.'],
+      };
+    }
+  }
+
+  return createNetworkError('upload');
 }
 
 function isValidHttpUrl(value: string): boolean {
