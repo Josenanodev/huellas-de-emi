@@ -82,6 +82,19 @@ const socialImageUrl = image.startsWith("http")
   </footer>
 
   <script>
+    const navbar = document.querySelector<HTMLElement>(".navbar");
+
+    function syncNavOffset() {
+      if (!navbar) return;
+      document.documentElement.style.setProperty(
+        "--nav-offset",
+        `${navbar.offsetHeight}px`,
+      );
+    }
+
+    syncNavOffset();
+    window.addEventListener("resize", syncNavOffset);
+
     const revealTargets = document.querySelectorAll<HTMLElement>(
       ".detail-section, .contact-section, .adoption-step, .admin-container, .empty-state",
     );
