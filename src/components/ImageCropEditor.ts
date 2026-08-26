@@ -149,10 +149,8 @@ export class ImageCropEditor {
     if (this.dialog.open) this.dialog.close();
     this.detachResizeObserver();
     this.releaseDecoded();
-    this.mainCanvas.style.width = "";
-    this.mainCanvas.style.height = "";
     this.frameSize = { w: 1, h: 1 };
-    this.setBusy(false, "");
+    this.setBusy(false, '');
     const resolve = this.resolveOpen;
     this.resolveOpen = null;
     resolve?.(result);
@@ -175,7 +173,7 @@ export class ImageCropEditor {
       this.syncCanvasBackingStore();
       this.paint();
     });
-    this.resizeObserver.observe(this.mainCanvas.parentElement ?? this.mainCanvas);
+    this.resizeObserver.observe(this.mainCanvas);
   }
 
   private detachResizeObserver(): void {
@@ -184,35 +182,20 @@ export class ImageCropEditor {
   }
 
   private syncCanvasBackingStore(): void {
-    const wrap = this.mainCanvas.parentElement;
-    const availableWidth = Math.max(
+    const cssWidth = Math.max(1, this.mainCanvas.clientWidth);
+    const cssHeight = Math.max(
       1,
-      wrap?.clientWidth || this.mainCanvas.clientWidth || 1,
+      this.mainCanvas.clientHeight || Math.round(cssWidth * (3 / 4)),
     );
 
-    let cssWidth = availableWidth;
-    let cssHeight = Math.max(1, Math.round(cssWidth * (3 / 4)));
-
-    const maxHeightRaw = getComputedStyle(this.mainCanvas).maxHeight;
-    const maxHeight =
-      maxHeightRaw === "none" ? Number.POSITIVE_INFINITY : parseFloat(maxHeightRaw);
-
-    if (Number.isFinite(maxHeight) && cssHeight > maxHeight) {
-      cssHeight = Math.max(1, Math.floor(maxHeight));
-      cssWidth = Math.max(1, Math.round(cssHeight * (4 / 3)));
-    }
-
-    if (this.frameSize.w === cssWidth && this.frameSize.h === cssHeight) {
-      return;
-    }
-
     this.frameSize = { w: cssWidth, h: cssHeight };
-    this.mainCanvas.style.width = `${cssWidth}px`;
-    this.mainCanvas.style.height = `${cssHeight}px`;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.mainCanvas.width = Math.round(cssWidth * dpr);
-    this.mainCanvas.height = Math.round(cssHeight * dpr);
+    const nextWidth = Math.round(cssWidth * dpr);
+    const nextHeight = Math.round(cssHeight * dpr);
+
+    if (this.mainCanvas.width !== nextWidth) this.mainCanvas.width = nextWidth;
+    if (this.mainCanvas.height !== nextHeight) this.mainCanvas.height = nextHeight;
 
     this.thumbCanvas.width = 192;
     this.thumbCanvas.height = 192;
