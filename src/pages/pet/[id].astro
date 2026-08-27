@@ -1,6 +1,7 @@
 ---
 import Layout from "../../layouts/Layout.astro";
 import { getPetById } from "../../lib/pets";
+import { displayMainUrl, displayThumbUrl } from "../../lib/petImageUrls";
 import { formatPetAge } from "../../utils/petAge";
 import type { Pet } from "../../types";
 
@@ -28,9 +29,16 @@ const speciesLabel = pet?.species === "cat" ? "Gatito" : "Perrito";
 const pageDescription = pet
   ? `${pet.name} es ${speciesLabel.toLowerCase()} en adopción. ${pet.description.slice(0, 135)}${pet.description.length > 135 ? "..." : ""}`
   : "Conoce esta mascota en adopción de Huellas de Emi.";
-const petImage = pet?.images.find((image) => image.startsWith("http") || image.startsWith("/"));
+const petImage = pet?.images
+  .map((image) => displayMainUrl(image))
+  .find((image) => image.startsWith("http") || image.startsWith("/"));
 const socialImage = petImage || "/images/og-cover.png";
-const galleryImages = pet?.images.length ? pet.images : ["/images/default-dog.svg"];
+const galleryImages = pet?.images.length
+  ? pet.images.map((image) => displayMainUrl(image))
+  : ["/images/default-dog.svg"];
+const galleryThumbImages = pet?.images.length
+  ? pet.images.map((image) => displayThumbUrl(image))
+  : ["/images/default-dog.svg"];
 ---
 
 <Layout
@@ -74,7 +82,7 @@ const galleryImages = pet?.images.length ? pet.images : ["/images/default-dog.sv
                     aria-pressed={index === 0 ? "true" : "false"}
                   >
                     <img
-                      src={image}
+                      src={galleryThumbImages[index] || image}
                       alt=""
                       loading={index === 0 ? "eager" : "lazy"}
                       decoding="async"

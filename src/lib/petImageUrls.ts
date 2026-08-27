@@ -1,17 +1,18 @@
 import {
-  PET_IMAGE_MAIN_FILENAME,
-  PET_IMAGE_THUMB_FILENAME,
+  PET_IMAGE_MAIN_PATH,
+  PET_IMAGE_THUMB_PATH,
 } from '../utils/imageLimits';
 
+/** Accept both legacy (.../image.webp) and current (.../main) serve paths. */
 const PET_IMAGE_PATH_PATTERN =
-  /^\/api\/pet-images\/([a-f\d]{24})\/(image\.webp|image_t\.webp)$/i;
+  /^\/api\/pet-images\/([a-f\d]{24})\/(image\.webp|image_t\.webp|main|thumb)$/i;
 
 export function petImageMainUrl(id: string): string {
-  return `/api/pet-images/${id}/${PET_IMAGE_MAIN_FILENAME}`;
+  return `/api/pet-images/${id}/${PET_IMAGE_MAIN_PATH}`;
 }
 
 export function petImageThumbUrl(id: string): string {
-  return `/api/pet-images/${id}/${PET_IMAGE_THUMB_FILENAME}`;
+  return `/api/pet-images/${id}/${PET_IMAGE_THUMB_PATH}`;
 }
 
 export function parsePetImagePath(
@@ -20,7 +21,9 @@ export function parsePetImagePath(
   const match = value.trim().match(PET_IMAGE_PATH_PATTERN);
   if (!match?.[1] || !match[2]) return null;
 
-  const variant = match[2].toLowerCase() === PET_IMAGE_THUMB_FILENAME ? 'thumb' : 'main';
+  const segment = match[2].toLowerCase();
+  const variant =
+    segment === PET_IMAGE_THUMB_PATH || segment === 'image_t.webp' ? 'thumb' : 'main';
   return { id: match[1], variant };
 }
 

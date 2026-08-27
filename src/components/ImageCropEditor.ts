@@ -115,6 +115,7 @@ export class ImageCropEditor {
           this.gesture = clampGesture(this.decoded.size, { ...DEFAULT_GESTURE });
           this.zoomInput.value = String(this.gesture.z);
           this.setBusy(false, '');
+          document.documentElement.classList.add('crop-open');
           this.dialog.showModal();
           this.attachResizeObserver();
           this.syncCanvasBackingStore();
@@ -147,6 +148,7 @@ export class ImageCropEditor {
 
   private close(result: ImageCropEditorResult | null): void {
     if (this.dialog.open) this.dialog.close();
+    document.documentElement.classList.remove('crop-open');
     this.detachResizeObserver();
     this.releaseDecoded();
     this.frameSize = { w: 1, h: 1 };
@@ -197,8 +199,8 @@ export class ImageCropEditor {
     if (this.mainCanvas.width !== nextWidth) this.mainCanvas.width = nextWidth;
     if (this.mainCanvas.height !== nextHeight) this.mainCanvas.height = nextHeight;
 
-    this.thumbCanvas.width = 192;
-    this.thumbCanvas.height = 192;
+    this.thumbCanvas.width = 512;
+    this.thumbCanvas.height = 512;
   }
 
   private paint(): void {

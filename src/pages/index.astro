@@ -1,7 +1,7 @@
 ---
 import Layout from "../layouts/Layout.astro";
 import { listPets } from "../lib/pets";
-import { displayThumbUrl } from "../lib/petImageUrls";
+import { displayMainUrl } from "../lib/petImageUrls";
 import { formatPetAge } from "../utils/petAge";
 import type { Pet } from "../types";
 
@@ -110,7 +110,7 @@ function getSizeLabel(size: Pet["size"]) {
       ) : (
         <>
           <section class="dogs-grid" aria-label="Lista de mascotas en adopción">
-            {pets.map((pet) => (
+            {pets.map((pet, index) => (
               <article
                 class={`dog-card species-${pet.species}`}
                 data-pet-card
@@ -121,10 +121,11 @@ function getSizeLabel(size: Pet["size"]) {
               >
                 <a href={`/pet/${pet._id}`} class="dog-image-link" aria-label={`Ver detalles de ${pet.name}`}>
                   <img
-                    src={displayThumbUrl(pet.images[0] || "") || "/images/default-dog.svg"}
+                    src={displayMainUrl(pet.images[0] || "") || "/images/default-dog.svg"}
                     alt={pet.name}
                     class="dog-image"
-                    loading="lazy"
+                    loading={index < 3 ? "eager" : "lazy"}
+                    fetchpriority={index < 3 ? "high" : undefined}
                     decoding="async"
                   />
                 </a>

@@ -10,10 +10,10 @@ import {
 } from './imageGeometry';
 
 describe('imageGeometry', () => {
-  it('4032×3024 center crop exports 1600×1200', () => {
+  it('4032×3024 center crop exports 2400×1800', () => {
     const source = { w: 4032, h: 3024 };
     const rect = sourceRect(source, DEFAULT_GESTURE);
-    expect(outputMainSize(rect)).toEqual({ w: 1600, h: 1200 });
+    expect(outputMainSize(rect)).toEqual({ w: 2400, h: 1800 });
   });
 
   it('1920×1080 center 4:3 crop matches expected rect and output', () => {
@@ -66,8 +66,8 @@ describe('imageGeometry', () => {
     expect(thumbCy / source.h).toBeCloseTo(gesture.y, 10);
   });
 
-  it('thumb uses 192 for large crops and source side for small crops', () => {
-    expect(outputThumbSize({ w: 800, h: 800 })).toEqual({ w: 192, h: 192 });
+  it('thumb uses 512 for large crops and source side for small crops', () => {
+    expect(outputThumbSize({ w: 800, h: 800 })).toEqual({ w: 512, h: 512 });
     expect(outputThumbSize({ w: 140, h: 100 })).toEqual({ w: 100, h: 100 });
   });
 

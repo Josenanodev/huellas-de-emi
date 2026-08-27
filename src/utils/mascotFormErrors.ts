@@ -164,7 +164,7 @@ export function parseApiError(
       details: [
         sizeMatch
           ? `Tamaño detectado: ${fileSize}.`
-          : 'Principal máximo 2 MB; miniatura máximo 256 KB.',
+          : 'Principal máximo 3 MB; miniatura máximo 512 KB.',
         'Vuelve a ajustar el recorte o elige otra foto.',
       ],
     };

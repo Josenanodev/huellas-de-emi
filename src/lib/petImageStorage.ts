@@ -133,8 +133,32 @@ export async function getPetImageVariant(
   if (!doc) return null;
 
   const bytes = variant === 'main' ? doc.main : doc.thumb;
-  if (!bytes) return null;
-  return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  return toNodeBuffer(bytes);
+}
+
+function toNodeBuffer(value: unknown): Buffer | null {
+  if (!value) return null;
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value);
+
+  if (typeof value === 'object' && value !== null) {
+    const record = value as { buffer?: ArrayBufferView | ArrayBuffer; data?: number[] };
+    if (record.buffer instanceof ArrayBuffer) {
+      return Buffer.from(record.buffer);
+    }
+    if (ArrayBuffer.isView(record.buffer)) {
+      return Buffer.from(record.buffer.buffer, record.buffer.byteOffset, record.buffer.byteLength);
+    }
+    if (Array.isArray(record.data)) {
+      return Buffer.from(record.data);
+    }
+  }
+
+  try {
+    return Buffer.from(value as ArrayBuffer);
+  } catch {
+    return null;
+  }
 }
 
 export function petImageCacheHeaders(): HeadersInit {

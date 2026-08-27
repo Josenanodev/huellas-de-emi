@@ -13,12 +13,12 @@ export const MAX_ZOOM = 3;
 export const MAIN_ASPECT = 4 / 3;
 export const THUMB_ASPECT = 1;
 
-/** Main export: max 1600×1200, never upscale. */
-export const MAIN_MAX_WIDTH = 1600;
-export const MAIN_MAX_HEIGHT = 1200;
+/** Main export: max 2400×1800, never upscale. */
+export const MAIN_MAX_WIDTH = 2400;
+export const MAIN_MAX_HEIGHT = 1800;
 
-/** Thumb export: max 192×192, never upscale. */
-export const THUMB_MAX_SIDE = 192;
+/** Thumb export: max 512×512, never upscale. */
+export const THUMB_MAX_SIDE = 512;
 
 export const DEFAULT_GESTURE: Gesture = { x: 0.5, y: 0.5, z: 1 };
 
